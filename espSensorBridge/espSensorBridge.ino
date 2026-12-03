@@ -13,7 +13,7 @@ void setup() {
   delay(2000); 
 
   Wire.begin(8, 9);
-  Serial1.begin(460800, SERIAL_8N1, LIDAR_RX, LIDAR_TX);
+  // Serial1.begin(460800, SERIAL_8N1, LIDAR_RX, LIDAR_TX);
 
   // Serial1.write(0xA5);
   // Serial1.write(0x20);

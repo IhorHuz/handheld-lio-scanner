@@ -26,5 +26,7 @@ software/data/*
 .idea/
 *.swp
 *.swo
+AGENTS.md
+PLAN.md
 
 papers/
