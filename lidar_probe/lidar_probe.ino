@@ -18,9 +18,13 @@ void loop() {
   static bool scanning = false;
   static unsigned long changedAt = 0;
 
-  static unsigned int captured = 0;
+  static uint8_t point[5];
+  static size_t pointBytes = 0;
+  static size_t matched = 0;
   static unsigned long received = 0;
   static unsigned long lastSummary = 0;
+
+  constexpr uint8_t scanDescriptor[] = {0xA5, 0x5A, 0x05, 0x00, 0x00, 0x40, 0x81};
 
   const int reading = digitalRead(5);
   const unsigned long now = millis();
@@ -35,7 +39,10 @@ void loop() {
     stableState = reading;
     if (stableState == LOW) {
       scanning = !scanning;
-      if (scanning) captured = 0;
+      if (scanning) {
+        pointBytes = 0;
+        matched = 0;
+      }
       Serial1.write(0xA5);
       Serial1.write(scanning ? 0x20 : 0x25);
       Serial.println(scanning ? "scan requested" : "stop requested");
@@ -45,21 +52,36 @@ void loop() {
   for (int i = 0; i < 64 && Serial1.available() > 0; ++i) {
     uint8_t b = Serial1.read();
     ++received;
-    if (scanning && captured < 32){
-      if (b < 0x10) {
-        Serial.print("0");
+
+    if (scanning && matched < sizeof(scanDescriptor)) {
+      if (b == scanDescriptor[matched]) {
+        ++matched;
+        if (matched == sizeof(scanDescriptor)) {
+          Serial.println("descriptor found");
+        }
+      } else {
+        matched = (b == scanDescriptor[0]) ? 1 : 0;
       }
-      Serial.print(b, HEX);
-      Serial.print(" ");
-      ++captured;
-      if (captured == 32) Serial.println();
+    } else if (scanning) {
+      point[pointBytes] = b;
+      ++pointBytes;
+
+      if (pointBytes == sizeof(point)) {
+        for (size_t j = 0; j < sizeof(point); ++j) {
+          if (j > 0) Serial.print(' ');
+          if (point[j] < 0x10) Serial.print('0');
+          Serial.print(point[j], HEX);
+        }
+        Serial.println();
+        pointBytes = 0;
+      }
     }
   }
 
   if (now - lastSummary >= 1000) {
-  Serial.print("RX bytes this interval: ");
-  Serial.println(received);
-  received = 0;
-  lastSummary = now;
+    Serial.print("RX bytes this interval: ");
+    Serial.println(received);
+    received = 0;
+    lastSummary = now;
   }
 }
