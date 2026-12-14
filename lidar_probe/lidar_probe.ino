@@ -29,6 +29,9 @@ void loop()
   static unsigned long received = 0;
   static unsigned long lastSummary = 0;
 
+  static unsigned long acceptedPoints = 0;
+  static unsigned long zeroDistancePoints = 0;
+
   constexpr uint8_t scanDescriptor[] = {0xA5, 0x5A, 0x05, 0x00, 0x00, 0x40, 0x81};
 
   const int reading = digitalRead(5);
@@ -90,10 +93,18 @@ void loop()
         const bool rotationOk = (rotationFlags == 1 || rotationFlags == 2);
         const bool angleCheckOk = (point[1] & 0x01) == 1;
 
-        if (rotationOk && angleCheckOk) {
+        if (rotationOk && angleCheckOk)
+        {
+          ++acceptedPoints;
+          if (point[3] == 0 && point[4] == 0)
+          {
+            ++zeroDistancePoints;
+          }
           memcpy(sample, point, sizeof(sample));
           haveSample = true;
-        } else {
+        }
+        else
+        {
           ++flagsFailed;
         }
 
@@ -112,22 +123,34 @@ void loop()
     Serial.print("Flag failures: ");
     Serial.println(flagsFailed);
 
-    if (haveSample) {
+    if (haveSample)
+    {
       const uint16_t distanceTicks = (uint16_t(sample[4]) << 8) | sample[3]; // * by 256, logic OR the lower byte
-      const float distanceMm = distanceTicks / 4.0f;
+      const float distanceCm = distanceTicks / 4.0f / 10;
 
       const uint16_t packedAngle = (uint16_t(sample[2]) << 8) | sample[1];
       const float angleDegrees = (packedAngle >> 1) / 64.0f;
 
-      for (size_t j = 0; j < sizeof(sample); ++j) {
-        if (j > 0) Serial.print(' ');
-        if (sample[j] < 0x10) Serial.print('0');
+      for (size_t j = 0; j < sizeof(sample); ++j)
+      {
+        if (j > 0)
+          Serial.print(' ');
+        if (sample[j] < 0x10)
+          Serial.print('0');
         Serial.print(sample[j], HEX);
       }
-      Serial.print("  angle_deg=");
+      Serial.print("  angle_deg = ");
       Serial.print(angleDegrees, 3);
-      Serial.print("  distance_mm=");
-      Serial.println(distanceMm, 2);
+      Serial.print("  distance_Cm = ");
+      Serial.println(distanceCm, 2);
+
+      Serial.print("Zero-distance points: ");
+      Serial.print(zeroDistancePoints);
+      Serial.print(" of ");
+      Serial.println(acceptedPoints);
+
+      zeroDistancePoints = 0;
+      acceptedPoints = 0;
     }
 
     haveSample = false;
