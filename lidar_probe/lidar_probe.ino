@@ -1,7 +1,8 @@
 #define LIDAR_RX 18
 #define LIDAR_TX 17
 
-void setup() {
+void setup()
+{
   Serial.begin(115200);
   Serial1.begin(460800, SERIAL_8N1, LIDAR_RX, LIDAR_TX);
 
@@ -12,13 +13,17 @@ void setup() {
   pinMode(5, INPUT_PULLUP);
 }
 
-void loop() {
+void loop()
+{
   static int lastReading = HIGH;
   static int stableState = HIGH;
   static bool scanning = false;
   static unsigned long changedAt = 0;
 
   static uint8_t point[5];
+  static uint8_t sample[5];
+  static bool haveSample = false;
+  static unsigned long flagsFailed = 0;
   static size_t pointBytes = 0;
   static size_t matched = 0;
   static unsigned long received = 0;
@@ -29,19 +34,24 @@ void loop() {
   const int reading = digitalRead(5);
   const unsigned long now = millis();
 
-  if (reading != lastReading) {
+  if (reading != lastReading)
+  {
     lastReading = reading;
     changedAt = now;
   }
 
   // pressed = low
-  if (reading != stableState && now - changedAt >= 30) {
+  if (reading != stableState && now - changedAt >= 30)
+  {
     stableState = reading;
-    if (stableState == LOW) {
+    if (stableState == LOW)
+    {
       scanning = !scanning;
-      if (scanning) {
+      if (scanning)
+      {
         pointBytes = 0;
         matched = 0;
+        haveSample = false;
       }
       Serial1.write(0xA5);
       Serial1.write(scanning ? 0x20 : 0x25);
@@ -49,39 +59,78 @@ void loop() {
     }
   }
 
-  for (int i = 0; i < 64 && Serial1.available() > 0; ++i) {
+  for (int i = 0; i < 64 && Serial1.available() > 0; ++i)
+  {
     uint8_t b = Serial1.read();
     ++received;
 
-    if (scanning && matched < sizeof(scanDescriptor)) {
-      if (b == scanDescriptor[matched]) {
+    if (scanning && matched < sizeof(scanDescriptor))
+    {
+      if (b == scanDescriptor[matched])
+      {
         ++matched;
-        if (matched == sizeof(scanDescriptor)) {
+        if (matched == sizeof(scanDescriptor))
+        {
           Serial.println("descriptor found");
         }
-      } else {
+      }
+      else
+      {
         matched = (b == scanDescriptor[0]) ? 1 : 0;
       }
-    } else if (scanning) {
+    }
+    else if (scanning)
+    {
       point[pointBytes] = b;
       ++pointBytes;
 
-      if (pointBytes == sizeof(point)) {
-        for (size_t j = 0; j < sizeof(point); ++j) {
-          if (j > 0) Serial.print(' ');
-          if (point[j] < 0x10) Serial.print('0');
-          Serial.print(point[j], HEX);
+      if (pointBytes == sizeof(point))
+      {
+        const uint8_t rotationFlags = point[0] & 0x03;
+        const bool rotationOk = (rotationFlags == 1 || rotationFlags == 2);
+        const bool angleCheckOk = (point[1] & 0x01) == 1;
+
+        if (rotationOk && angleCheckOk) {
+          memcpy(sample, point, sizeof(sample));
+          haveSample = true;
+        } else {
+          ++flagsFailed;
         }
-        Serial.println();
+
         pointBytes = 0;
       }
     }
   }
 
-  if (now - lastSummary >= 1000) {
+  if (now - lastSummary >= 1000)
+  {
     Serial.print("RX bytes this interval: ");
     Serial.println(received);
     received = 0;
     lastSummary = now;
+
+    Serial.print("Flag failures: ");
+    Serial.println(flagsFailed);
+
+    if (haveSample) {
+      const uint16_t distanceTicks = (uint16_t(sample[4]) << 8) | sample[3]; // * by 256, logic OR the lower byte
+      const float distanceMm = distanceTicks / 4.0f;
+
+      const uint16_t packedAngle = (uint16_t(sample[2]) << 8) | sample[1];
+      const float angleDegrees = (packedAngle >> 1) / 64.0f;
+
+      for (size_t j = 0; j < sizeof(sample); ++j) {
+        if (j > 0) Serial.print(' ');
+        if (sample[j] < 0x10) Serial.print('0');
+        Serial.print(sample[j], HEX);
+      }
+      Serial.print("  angle_deg=");
+      Serial.print(angleDegrees, 3);
+      Serial.print("  distance_mm=");
+      Serial.println(distanceMm, 2);
+    }
+
+    haveSample = false;
+    flagsFailed = 0;
   }
 }
